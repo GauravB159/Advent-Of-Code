@@ -206,6 +206,9 @@ func twostar(filename string) string {
 	})
 	actual_visited := make(map[int]bool)
 	for i := 9999; i >= 0; i-- {
+		if actual_visited[i] {
+			continue
+		}
 		visited := make(map[int]bool)
 		_, path := has_path_to_zero(i, operations, &visited, []string{})
 		slices.Reverse(path)
