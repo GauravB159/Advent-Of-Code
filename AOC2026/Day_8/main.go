@@ -24,7 +24,6 @@ func onestar(filename string) string {
 		iteration += 1
 		data += substr
 		if len(data) > start+length {
-			fmt.Println(substr, data[start-1:start+length-1])
 			break
 		}
 	}
