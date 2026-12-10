@@ -146,6 +146,8 @@ type Node struct {
 	neighbors string
 }
 
+// Current solution doesn't work because loops seem to be formed. Next to try: start at a fixed point and start filling empty slots reachable by greedy searhc
+// At the first '.' call the function recursively, for others just follow the path. This will help with loop detection as well, if a loop is detected, fail the function
 func fill_grid(grid *aocutils.Grid, key aocutils.Key, to_visit *map[aocutils.Key]bool, visited *map[Node]bool) bool {
 	if len(*to_visit) == 0 {
 		fmt.Println("Done")
