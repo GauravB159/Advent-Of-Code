@@ -140,71 +140,65 @@ func check_coord_invalid(grid *aocutils.Grid, key aocutils.Key) bool {
 	return false
 }
 
-type Node struct {
-	key       aocutils.Key
-	value     rune
-	neighbors string
+func get_directions(value rune) []aocutils.Key {
+	if value == '-' {
+		return []aocutils.Key{{Row: 0, Col: 1}, {Row: 0, Col: -1}}
+	}
+	if value == '|' {
+		return []aocutils.Key{{Row: 1, Col: 0}, {Row: -1, Col: 0}}
+	}
+	if value == 'F' {
+		return []aocutils.Key{{Row: 1, Col: 0}, {Row: 0, Col: 1}}
+	}
+	if value == 'L' {
+		return []aocutils.Key{{Row: -1, Col: 0}, {Row: 0, Col: 1}}
+	}
+	if value == 'J' {
+		return []aocutils.Key{{Row: -1, Col: 0}, {Row: 0, Col: -1}}
+	}
+	if value == '7' {
+		return []aocutils.Key{{Row: 1, Col: 0}, {Row: 0, Col: -1}}
+	}
+	return []aocutils.Key{}
 }
 
-// Current solution doesn't work because loops seem to be formed. Next to try: start at a fixed point and start filling empty slots reachable by greedy searhc
-// At the first '.' call the function recursively, for others just follow the path. This will help with loop detection as well, if a loop is detected, fail the function
-func fill_grid(grid *aocutils.Grid, key aocutils.Key, to_visit *map[aocutils.Key]bool, visited *map[Node]bool) bool {
-	if len(*to_visit) == 0 {
-		fmt.Println("Done")
-		return true
+func check_looped_and_find_next(grid *aocutils.Grid, node aocutils.Key, visited *map[aocutils.Key]bool, prev aocutils.Key) (bool, aocutils.Key) {
+	if (*visited)[node] {
+		return true, node
 	}
-	if !(*to_visit)[key] {
-		return false
+	if grid.Data[node] == '.' {
+		return false, node
 	}
-	fmt.Println(key)
-	grid.PrintChar()
-	neighbors := ""
-	if up, exists := grid.GetPrevRow(&key); exists {
-		neighbors += string(up)
-	} else {
-		neighbors += "#"
-	}
-	if right, exists := grid.GetNextCol(&key); exists {
-		neighbors += string(right)
-	} else {
-		neighbors += "#"
-	}
-	if down, exists := grid.GetNextRow(&key); exists {
-		neighbors += string(down)
-	} else {
-		neighbors += "#"
-	}
-	if left, exists := grid.GetPrevCol(&key); exists {
-		neighbors += string(left)
-	} else {
-		neighbors += "#"
-	}
-	candidates := get_candidates(grid, key)
-
-	for _, candidate := range candidates {
-		if (*visited)[Node{
-			key:       key,
-			value:     candidate,
-			neighbors: neighbors,
-		}] {
+	(*visited)[node] = true
+	directions := get_directions(rune(grid.Data[node]))
+	for _, direction := range directions {
+		next_node := aocutils.Key{Row: node.Row + direction.Row, Col: node.Col + direction.Col}
+		if next_node.Col == prev.Col && next_node.Row == prev.Row {
 			continue
 		}
-		(*visited)[Node{
-			key:       key,
-			value:     candidate,
-			neighbors: neighbors,
-		}] = true
+		looped, new_node := check_looped_and_find_next(grid, next_node, visited, node)
+		if !looped {
+			return looped, new_node
+		}
+	}
+	return true, node
+}
+
+func fill_grid(grid *aocutils.Grid, key aocutils.Key, level int, target int) bool {
+	candidates := get_candidates(grid, key)
+	for _, candidate := range candidates {
 		grid.Data[key] = int(candidate)
 		if !check_coord_invalid(grid, key) {
-			delete(*to_visit, key)
-			for k := range *to_visit {
-				found := fill_grid(grid, k, to_visit, visited)
+			looped, next_key := check_looped_and_find_next(grid, key, &map[aocutils.Key]bool{}, key)
+			if looped && level == target-1 {
+				return true
+			}
+			if !looped {
+				found := fill_grid(grid, next_key, level+1, target)
 				if found {
 					return true
 				}
-				break
 			}
-			(*to_visit)[key] = true
 		}
 		grid.Data[key] = int('.')
 	}
@@ -215,15 +209,17 @@ func twostar(filename string) string {
 	lines := aocutils.Readfile(filename)
 	grid := aocutils.CreateCharacterGrid(lines)
 	changed_count := 1
-	to_visit := make(map[aocutils.Key]bool)
+	target := 0
+	var start aocutils.Key
 	for changed_count != 0 {
 		changed_count = 0
-		to_visit = make(map[aocutils.Key]bool)
+		target = 0
 		for key, value := range grid.Data {
 			if value != '.' {
 				continue
 			}
-			to_visit[key] = true
+			target += 1
+			start = key
 			candidates := get_candidates(&grid, key)
 			if len(candidates) == 1 {
 				new_char := candidates[0]
@@ -232,11 +228,8 @@ func twostar(filename string) string {
 			}
 		}
 	}
-	visited := make(map[Node]bool)
-	for k := range to_visit {
-		fill_grid(&grid, k, &to_visit, &visited)
-		break
-	}
+	grid.PrintChar()
+	fill_grid(&grid, start, 0, target)
 	fmt.Println()
 	grid.PrintChar()
 	sum := get_trace_cost(&grid)
