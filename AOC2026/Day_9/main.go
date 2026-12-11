@@ -184,6 +184,8 @@ func check_looped_and_find_next(grid *aocutils.Grid, node aocutils.Key, visited 
 	return true, node
 }
 
+// New idea: Try to compress the grid since it's too large to keep traversing. We only need to know what a potential candidate connects the current one to, not all the points in between.
+// So pre-compute a list of that and use that as a graph. Instead of 140 * 140, it becomes a graph with ~1800 nodes and 3 edges which is doable.
 func fill_grid(grid *aocutils.Grid, key aocutils.Key, level int, target int) bool {
 	candidates := get_candidates(grid, key)
 	for _, candidate := range candidates {
