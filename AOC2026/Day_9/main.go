@@ -162,47 +162,44 @@ func get_directions(value rune) []aocutils.Key {
 	return []aocutils.Key{}
 }
 
-func check_looped_and_find_next(grid *aocutils.Grid, node aocutils.Key, visited *map[aocutils.Key]bool, prev aocutils.Key) (bool, aocutils.Key) {
-	if (*visited)[node] {
-		return true, node
-	}
+func find_next_dot(grid *aocutils.Grid, node aocutils.Key, prev aocutils.Key) aocutils.Key {
 	if grid.Data[node] == '.' {
-		return false, node
+		return node
 	}
-	(*visited)[node] = true
 	directions := get_directions(rune(grid.Data[node]))
 	for _, direction := range directions {
 		next_node := aocutils.Key{Row: node.Row + direction.Row, Col: node.Col + direction.Col}
 		if next_node.Col == prev.Col && next_node.Row == prev.Row {
 			continue
 		}
-		looped, new_node := check_looped_and_find_next(grid, next_node, visited, node)
-		if !looped {
-			return looped, new_node
-		}
+		new_node := find_next_dot(grid, next_node, node)
+		return new_node
 	}
-	return true, node
+	return node
 }
 
-// New idea: Try to compress the grid since it's too large to keep traversing. We only need to know what a potential candidate connects the current one to, not all the points in between.
-// So pre-compute a list of that and use that as a graph. Instead of 140 * 140, it becomes a graph with ~1800 nodes and 3 edges which is doable.
-func fill_grid(grid *aocutils.Grid, key aocutils.Key, level int, target int) bool {
-	candidates := get_candidates(grid, key)
+func fill_grid(grid *aocutils.Grid, graph *map[aocutils.Key](map[rune][]aocutils.Key), node aocutils.Key, level int, target int) bool {
+	// grid.PrintChar()
+	// time.Sleep(100000000)
+	candidates := get_candidates(grid, node)
 	for _, candidate := range candidates {
-		grid.Data[key] = int(candidate)
-		if !check_coord_invalid(grid, key) {
-			looped, next_key := check_looped_and_find_next(grid, key, &map[aocutils.Key]bool{}, key)
-			if looped && level == target-1 {
-				return true
-			}
-			if !looped {
-				found := fill_grid(grid, next_key, level+1, target)
+		edges := (*graph)[node][candidate]
+		grid.Data[node] = int(candidate)
+		if !check_coord_invalid(grid, node) {
+			for _, next_node := range edges {
+				if grid.Data[next_node] != '.' {
+					if level+1 == target {
+						return true
+					}
+					continue
+				}
+				found := fill_grid(grid, graph, next_node, level+1, target)
 				if found {
 					return true
 				}
 			}
 		}
-		grid.Data[key] = int('.')
+		grid.Data[node] = int('.')
 	}
 	return false
 }
@@ -212,16 +209,17 @@ func twostar(filename string) string {
 	grid := aocutils.CreateCharacterGrid(lines)
 	changed_count := 1
 	target := 0
-	var start aocutils.Key
+	var nodes map[aocutils.Key]bool
 	for changed_count != 0 {
 		changed_count = 0
 		target = 0
+		nodes = make(map[aocutils.Key]bool)
 		for key, value := range grid.Data {
 			if value != '.' {
 				continue
 			}
+			nodes[key] = true
 			target += 1
-			start = key
 			candidates := get_candidates(&grid, key)
 			if len(candidates) == 1 {
 				new_char := candidates[0]
@@ -230,9 +228,28 @@ func twostar(filename string) string {
 			}
 		}
 	}
-	grid.PrintChar()
-	fill_grid(&grid, start, 0, target)
-	fmt.Println()
+
+	graph := make(map[aocutils.Key](map[rune][]aocutils.Key))
+	var start aocutils.Key
+	for key := range nodes {
+		candidates := get_candidates(&grid, key)
+		if len(candidates) == 2 {
+			start = key
+		}
+		candidate_edges := make(map[rune][]aocutils.Key)
+		for _, candidate := range candidates {
+			candidate_edges[candidate] = make([]aocutils.Key, 0)
+			directions := get_directions(candidate)
+			first_dot := find_next_dot(&grid, aocutils.Key{Col: key.Col + directions[0].Col, Row: key.Row + directions[0].Row}, key)
+			candidate_edges[candidate] = append(candidate_edges[candidate], first_dot)
+			second_dot := find_next_dot(&grid, aocutils.Key{Col: key.Col + directions[1].Col, Row: key.Row + directions[1].Row}, key)
+			if first_dot.Col != second_dot.Col || first_dot.Row != second_dot.Row {
+				candidate_edges[candidate] = append(candidate_edges[candidate], second_dot)
+			}
+		}
+		graph[key] = candidate_edges
+	}
+	fill_grid(&grid, &graph, start, 0, target)
 	grid.PrintChar()
 	sum := get_trace_cost(&grid)
 	return strconv.Itoa(sum)
