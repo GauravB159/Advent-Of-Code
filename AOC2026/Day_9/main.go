@@ -65,7 +65,7 @@ func get_pattern(grid *aocutils.Grid, key aocutils.Key) string {
 	return pattern
 }
 
-func get_candidates(grid *aocutils.Grid, key aocutils.Key) map[rune]bool {
+func get_candidates(grid *aocutils.Grid, key aocutils.Key) []rune {
 	pattern := get_pattern(grid, key)
 	candidates := make(map[rune]bool)
 	candidates['L'] = pattern[0] != 'N' && pattern[1] != 'N' && pattern[2] != 'Y' && pattern[3] != 'Y'
@@ -74,12 +74,13 @@ func get_candidates(grid *aocutils.Grid, key aocutils.Key) map[rune]bool {
 	candidates['F'] = pattern[1] != 'N' && pattern[2] != 'N' && pattern[0] != 'Y' && pattern[3] != 'Y'
 	candidates['-'] = pattern[1] != 'N' && pattern[3] != 'N' && pattern[0] != 'Y' && pattern[2] != 'Y'
 	candidates['7'] = pattern[2] != 'N' && pattern[3] != 'N' && pattern[0] != 'Y' && pattern[1] != 'Y'
+	candidate_values := make([]rune, 0)
 	for key, val := range candidates {
-		if !val {
-			delete(candidates, key)
+		if val {
+			candidate_values = append(candidate_values, key)
 		}
 	}
-	return candidates
+	return candidate_values
 }
 
 func get_trace_cost(grid *aocutils.Grid) int {
@@ -101,12 +102,13 @@ func get_trace_cost(grid *aocutils.Grid) int {
 	return sum
 }
 
-func fill_only_candidates(grid *aocutils.Grid) ([]aocutils.Key, int) {
+func fill_only_candidates(grid *aocutils.Grid) (map[aocutils.Key]bool, int) {
 	changed_count := 1
+	all_changed := make(map[aocutils.Key]bool)
 	target := 0
-	all_changed := make([]aocutils.Key, 0)
 	for changed_count != 0 {
 		changed_count = 0
+		target = 0
 		for key, value := range grid.Data {
 			if value != '.' {
 				continue
@@ -114,14 +116,15 @@ func fill_only_candidates(grid *aocutils.Grid) ([]aocutils.Key, int) {
 			target += 1
 			candidates := get_candidates(grid, key)
 			if len(candidates) == 1 {
-				all_changed = append(all_changed, key)
-				for new_char := range candidates {
+				all_changed[key] = true
+				for _, new_char := range candidates {
 					changed_count += 1
 					grid.SetValue(key.Row, key.Col, int(new_char))
 				}
 			}
 		}
 	}
+	// fmt.Println(len(all_changed))
 	return all_changed, target
 }
 
@@ -131,22 +134,6 @@ func onestar(filename string) string {
 	fill_only_candidates(&grid)
 	sum := get_trace_cost(&grid)
 	return strconv.Itoa(sum)
-}
-
-func check_coord_invalid(grid *aocutils.Grid, key aocutils.Key) bool {
-	if value, exists := grid.GetNextCol(&key); exists && value == '.' && len(get_candidates(grid, key.NextCol())) == 0 {
-		return true
-	}
-	if value, exists := grid.GetNextRow(&key); exists && value == '.' && len(get_candidates(grid, key.NextRow())) == 0 {
-		return true
-	}
-	if value, exists := grid.GetPrevCol(&key); exists && value == '.' && len(get_candidates(grid, key.PrevCol())) == 0 {
-		return true
-	}
-	if value, exists := grid.GetPrevRow(&key); exists && value == '.' && len(get_candidates(grid, key.PrevRow())) == 0 {
-		return true
-	}
-	return false
 }
 
 func get_directions(value rune) []aocutils.Key {
@@ -171,142 +158,101 @@ func get_directions(value rune) []aocutils.Key {
 	return []aocutils.Key{}
 }
 
-func check_looped(grid *aocutils.Grid, node aocutils.Key, visited *map[aocutils.Key]bool, prev aocutils.Key) bool {
-	if (*visited)[node] {
+func check_coord_invalid(grid *aocutils.Grid, key aocutils.Key) bool {
+	if value, exists := grid.GetNextCol(&key); exists && value == '.' && len(get_candidates(grid, key.NextCol())) == 0 {
 		return true
 	}
-	if grid.Data[node] == '.' {
-		return false
+	if value, exists := grid.GetNextRow(&key); exists && value == '.' && len(get_candidates(grid, key.NextRow())) == 0 {
+		return true
 	}
-	(*visited)[node] = true
-	directions := get_directions(rune(grid.Data[node]))
-	for _, direction := range directions {
-		next_node := aocutils.Key{Row: node.Row + direction.Row, Col: node.Col + direction.Col}
-		if next_node.Col == prev.Col && next_node.Row == prev.Row {
-			continue
-		}
-		looped := check_looped(grid, next_node, visited, node)
-		if !looped {
-			return looped
-		}
+	if value, exists := grid.GetPrevCol(&key); exists && value == '.' && len(get_candidates(grid, key.PrevCol())) == 0 {
+		return true
+	}
+	if value, exists := grid.GetPrevRow(&key); exists && value == '.' && len(get_candidates(grid, key.PrevRow())) == 0 {
+		return true
 	}
 	return false
 }
 
-func find_next_dot(grid *aocutils.Grid, node aocutils.Key, prev aocutils.Key) aocutils.Key {
-	if grid.Data[node] == '.' {
-		return node
+func check_transition_invalid(grid *aocutils.Grid, key aocutils.Key, next_key aocutils.Key) bool {
+	valid_directions := get_directions(rune(grid.Data[key]))
+	if grid.Data[key] == '.' {
+		return false
 	}
-	directions := get_directions(rune(grid.Data[node]))
-	for _, direction := range directions {
-		next_node := aocutils.Key{Row: node.Row + direction.Row, Col: node.Col + direction.Col}
-		if next_node.Col == prev.Col && next_node.Row == prev.Row {
-			continue
-		}
-		new_node := find_next_dot(grid, next_node, node)
-		return new_node
+	if grid.Data[key] == '#' {
+		return true
 	}
-	return node
+	if key.Col+valid_directions[0].Col == next_key.Col && key.Row+valid_directions[0].Row == next_key.Row {
+		return false
+	}
+	if key.Col+valid_directions[1].Col == next_key.Col && key.Row+valid_directions[1].Row == next_key.Row {
+		return false
+	}
+	return true
 }
 
-func fill_grid(grid *aocutils.Grid, graph *map[Node][]Node, node Node, level int, target int) bool {
+func fill_grid(grid *aocutils.Grid, key aocutils.Key, prev aocutils.Key, level int, target int, visited *map[aocutils.Key]bool) bool {
 	if level == target {
 		return true
 	}
-	if grid.Data[node.key] != '.' {
+	if (*visited)[key] {
 		return false
 	}
-	candidates := get_candidates(grid, node.key)
-	if !candidates[node.char] {
-		return false
-	}
-	grid.Data[node.key] = int(node.char)
-	if check_coord_invalid(grid, node.key) {
-		grid.Data[node.key] = '.'
-		return false
-	}
-	changed, dot_count := fill_only_candidates(grid)
-	looped := false
-	for _, c := range changed {
-		if check_looped(grid, c, &map[aocutils.Key]bool{}, c) {
-			looped = true
-			break
+	value := grid.Data[key]
+	if value != '.' {
+		directions := get_directions(rune(value))
+		var next_key aocutils.Key
+		for _, direction := range directions {
+			next_key = aocutils.Key{Col: key.Col + direction.Col, Row: key.Row + direction.Row}
+			if next_key.Col != prev.Col || next_key.Row != prev.Row {
+				break
+			}
 		}
-	}
-	fmt.Println(level, node, looped)
-	grid.PrintChar()
-	if !looped {
-		if dot_count == 0 {
-			return true
+		invalid_transition := check_transition_invalid(grid, key, next_key)
+		if invalid_transition {
+			fmt.Println("Invalid transition found", key, next_key)
+			return false
 		}
-		for _, next_node := range (*graph)[node] {
-			found := fill_grid(grid, graph, next_node, level+1, target)
-			if found {
+		(*visited)[key] = true
+		result := fill_grid(grid, next_key, key, level, target, visited)
+		(*visited)[key] = false
+		return result
+	}
+	candidates := get_candidates(grid, key)
+	for _, candidate := range candidates {
+		grid.Data[key] = int(candidate)
+		var changed map[aocutils.Key]bool
+		var dot_count int
+		if !check_coord_invalid(grid, key) {
+			// grid.PrintChar()
+			changed, dot_count = fill_only_candidates(grid)
+			if dot_count < 1000 {
+				fmt.Println(dot_count, level)
+			}
+			// grid.PrintChar()
+			if dot_count == 0 {
+				return true
+			}
+			result := fill_grid(grid, key, prev, level+1, target, visited)
+			if result {
 				return true
 			}
 		}
+		for c := range changed {
+			grid.Data[c] = int('.')
+		}
+		grid.Data[key] = int('.')
 	}
-	for _, c := range changed {
-		grid.Data[c] = '.'
-	}
-	grid.Data[node.key] = '.'
 	return false
-}
-
-type Node struct {
-	key  aocutils.Key
-	char rune
 }
 
 func twostar(filename string) string {
 	lines := aocutils.Readfile(filename)
 	grid := aocutils.CreateCharacterGrid(lines)
-	target := 0
-	fill_only_candidates(&grid)
-	graph := make(map[Node][]aocutils.Key)
-	var start aocutils.Key
-	for key, value := range grid.Data {
-		if value != '.' {
-			continue
-		}
-		target += 1
-		candidates := get_candidates(&grid, key)
-		if len(candidates) == 2 {
-			start = key
-		}
-		for candidate := range candidates {
-			edges := make([]aocutils.Key, 0)
-			directions := get_directions(candidate)
-			first_dot := find_next_dot(&grid, aocutils.Key{Col: key.Col + directions[0].Col, Row: key.Row + directions[0].Row}, key)
-			edges = append(edges, first_dot)
-			second_dot := find_next_dot(&grid, aocutils.Key{Col: key.Col + directions[1].Col, Row: key.Row + directions[1].Row}, key)
-			if first_dot.Col != second_dot.Col || first_dot.Row != second_dot.Row {
-				edges = append(edges, second_dot)
-			}
-			graph[Node{
-				key:  key,
-				char: candidate,
-			}] = edges
-		}
-	}
-	full_graph := make(map[Node][]Node)
-	for node, edges := range graph {
-		new_edges := make([]Node, 0)
-		for _, second_node := range edges {
-			candidates := get_candidates(&grid, second_node)
-			for candidate := range candidates {
-				new_edges = append(new_edges, Node{
-					key:  second_node,
-					char: candidate,
-				})
-			}
-		}
-		full_graph[node] = new_edges
-	}
-	// fmt.Println(full_graph, start)
-	for candidate := range get_candidates(&grid, start) {
-		fill_grid(&grid, &full_graph, Node{key: start, char: candidate}, 0, target)
-	}
+	_, target := fill_only_candidates(&grid)
+	visited := make(map[aocutils.Key]bool)
+	fill_grid(&grid, aocutils.Key{Row: 0, Col: 0}, aocutils.Key{Row: 0, Col: 0}, 0, target, &visited)
+	fmt.Println()
 	grid.PrintChar()
 	sum := get_trace_cost(&grid)
 	return strconv.Itoa(sum)
