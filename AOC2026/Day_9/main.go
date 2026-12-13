@@ -65,7 +65,7 @@ func get_pattern(grid *aocutils.Grid, key aocutils.Key) string {
 	return pattern
 }
 
-func get_candidates(grid *aocutils.Grid, key aocutils.Key) []rune {
+func get_candidates(grid *aocutils.Grid, key aocutils.Key) map[rune]bool {
 	pattern := get_pattern(grid, key)
 	candidates := make(map[rune]bool)
 	candidates['L'] = pattern[0] != 'N' && pattern[1] != 'N' && pattern[2] != 'Y' && pattern[3] != 'Y'
@@ -74,13 +74,12 @@ func get_candidates(grid *aocutils.Grid, key aocutils.Key) []rune {
 	candidates['F'] = pattern[1] != 'N' && pattern[2] != 'N' && pattern[0] != 'Y' && pattern[3] != 'Y'
 	candidates['-'] = pattern[1] != 'N' && pattern[3] != 'N' && pattern[0] != 'Y' && pattern[2] != 'Y'
 	candidates['7'] = pattern[2] != 'N' && pattern[3] != 'N' && pattern[0] != 'Y' && pattern[1] != 'Y'
-	candidate_values := make([]rune, 0)
 	for key, val := range candidates {
-		if val {
-			candidate_values = append(candidate_values, key)
+		if !val {
+			delete(candidates, key)
 		}
 	}
-	return candidate_values
+	return candidates
 }
 
 func get_trace_cost(grid *aocutils.Grid) int {
@@ -114,9 +113,10 @@ func onestar(filename string) string {
 			}
 			candidates := get_candidates(&grid, key)
 			if len(candidates) == 1 {
-				new_char := candidates[0]
-				changed_count += 1
-				grid.SetValue(key.Row, key.Col, int(new_char))
+				for new_char := range candidates {
+					changed_count += 1
+					grid.SetValue(key.Row, key.Col, int(new_char))
+				}
 			}
 		}
 	}
@@ -178,30 +178,38 @@ func find_next_dot(grid *aocutils.Grid, node aocutils.Key, prev aocutils.Key) ao
 	return node
 }
 
-func fill_grid(grid *aocutils.Grid, graph *map[aocutils.Key](map[rune][]aocutils.Key), node aocutils.Key, level int, target int) bool {
-	// grid.PrintChar()
-	// time.Sleep(100000000)
-	candidates := get_candidates(grid, node)
-	for _, candidate := range candidates {
-		edges := (*graph)[node][candidate]
-		grid.Data[node] = int(candidate)
-		if !check_coord_invalid(grid, node) {
-			for _, next_node := range edges {
-				if grid.Data[next_node] != '.' {
-					if level+1 == target {
-						return true
-					}
-					continue
-				}
-				found := fill_grid(grid, graph, next_node, level+1, target)
-				if found {
-					return true
-				}
-			}
-		}
-		grid.Data[node] = int('.')
+func fill_grid(grid *aocutils.Grid, graph *map[Node][]Node, node Node, level int, target int) bool {
+	if level == target {
+		return true
 	}
+	if grid.Data[node.key] != '.' {
+		return false
+	}
+	candidates := get_candidates(grid, node.key)
+	if !candidates[node.char] {
+		return false
+	}
+	grid.Data[node.key] = int(node.char)
+	if check_coord_invalid(grid, node.key) {
+		grid.Data[node.key] = '.'
+		return false
+	}
+	if level > 1000 {
+		fmt.Println(node.key, string(node.char), level, target)
+	}
+	for _, next_node := range (*graph)[node] {
+		found := fill_grid(grid, graph, next_node, level+1, target)
+		if found {
+			return true
+		}
+	}
+	grid.Data[node.key] = '.'
 	return false
+}
+
+type Node struct {
+	key  aocutils.Key
+	char rune
 }
 
 func twostar(filename string) string {
@@ -222,34 +230,54 @@ func twostar(filename string) string {
 			target += 1
 			candidates := get_candidates(&grid, key)
 			if len(candidates) == 1 {
-				new_char := candidates[0]
-				changed_count += 1
-				grid.SetValue(key.Row, key.Col, int(new_char))
+				for new_char := range candidates {
+					changed_count += 1
+					grid.SetValue(key.Row, key.Col, int(new_char))
+				}
 			}
 		}
 	}
 
-	graph := make(map[aocutils.Key](map[rune][]aocutils.Key))
+	graph := make(map[Node][]aocutils.Key)
 	var start aocutils.Key
 	for key := range nodes {
 		candidates := get_candidates(&grid, key)
 		if len(candidates) == 2 {
 			start = key
 		}
-		candidate_edges := make(map[rune][]aocutils.Key)
-		for _, candidate := range candidates {
-			candidate_edges[candidate] = make([]aocutils.Key, 0)
+		for candidate := range candidates {
+			edges := make([]aocutils.Key, 0)
 			directions := get_directions(candidate)
 			first_dot := find_next_dot(&grid, aocutils.Key{Col: key.Col + directions[0].Col, Row: key.Row + directions[0].Row}, key)
-			candidate_edges[candidate] = append(candidate_edges[candidate], first_dot)
+			edges = append(edges, first_dot)
 			second_dot := find_next_dot(&grid, aocutils.Key{Col: key.Col + directions[1].Col, Row: key.Row + directions[1].Row}, key)
 			if first_dot.Col != second_dot.Col || first_dot.Row != second_dot.Row {
-				candidate_edges[candidate] = append(candidate_edges[candidate], second_dot)
+				edges = append(edges, second_dot)
+			}
+			graph[Node{
+				key:  key,
+				char: candidate,
+			}] = edges
+		}
+	}
+	full_graph := make(map[Node][]Node)
+	for node, edges := range graph {
+		new_edges := make([]Node, 0)
+		for _, second_node := range edges {
+			candidates := get_candidates(&grid, second_node)
+			for candidate := range candidates {
+				new_edges = append(new_edges, Node{
+					key:  second_node,
+					char: candidate,
+				})
 			}
 		}
-		graph[key] = candidate_edges
+		full_graph[node] = new_edges
 	}
-	fill_grid(&grid, &graph, start, 0, target)
+	// fmt.Println(full_graph, start)
+	for candidate := range get_candidates(&grid, start) {
+		fill_grid(&grid, &full_graph, Node{key: start, char: candidate}, 0, target)
+	}
 	grid.PrintChar()
 	sum := get_trace_cost(&grid)
 	return strconv.Itoa(sum)
