@@ -101,18 +101,20 @@ func get_trace_cost(grid *aocutils.Grid) int {
 	return sum
 }
 
-func onestar(filename string) string {
-	lines := aocutils.Readfile(filename)
-	grid := aocutils.CreateCharacterGrid(lines)
+func fill_only_candidates(grid *aocutils.Grid) ([]aocutils.Key, int) {
 	changed_count := 1
+	target := 0
+	all_changed := make([]aocutils.Key, 0)
 	for changed_count != 0 {
 		changed_count = 0
 		for key, value := range grid.Data {
 			if value != '.' {
 				continue
 			}
-			candidates := get_candidates(&grid, key)
+			target += 1
+			candidates := get_candidates(grid, key)
 			if len(candidates) == 1 {
+				all_changed = append(all_changed, key)
 				for new_char := range candidates {
 					changed_count += 1
 					grid.SetValue(key.Row, key.Col, int(new_char))
@@ -120,6 +122,13 @@ func onestar(filename string) string {
 			}
 		}
 	}
+	return all_changed, target
+}
+
+func onestar(filename string) string {
+	lines := aocutils.Readfile(filename)
+	grid := aocutils.CreateCharacterGrid(lines)
+	fill_only_candidates(&grid)
 	sum := get_trace_cost(&grid)
 	return strconv.Itoa(sum)
 }
@@ -162,6 +171,28 @@ func get_directions(value rune) []aocutils.Key {
 	return []aocutils.Key{}
 }
 
+func check_looped(grid *aocutils.Grid, node aocutils.Key, visited *map[aocutils.Key]bool, prev aocutils.Key) bool {
+	if (*visited)[node] {
+		return true
+	}
+	if grid.Data[node] == '.' {
+		return false
+	}
+	(*visited)[node] = true
+	directions := get_directions(rune(grid.Data[node]))
+	for _, direction := range directions {
+		next_node := aocutils.Key{Row: node.Row + direction.Row, Col: node.Col + direction.Col}
+		if next_node.Col == prev.Col && next_node.Row == prev.Row {
+			continue
+		}
+		looped := check_looped(grid, next_node, visited, node)
+		if !looped {
+			return looped
+		}
+	}
+	return false
+}
+
 func find_next_dot(grid *aocutils.Grid, node aocutils.Key, prev aocutils.Key) aocutils.Key {
 	if grid.Data[node] == '.' {
 		return node
@@ -194,14 +225,29 @@ func fill_grid(grid *aocutils.Grid, graph *map[Node][]Node, node Node, level int
 		grid.Data[node.key] = '.'
 		return false
 	}
-	if level > 1000 {
-		fmt.Println(node.key, string(node.char), level, target)
+	changed, dot_count := fill_only_candidates(grid)
+	looped := false
+	for _, c := range changed {
+		if check_looped(grid, c, &map[aocutils.Key]bool{}, c) {
+			looped = true
+			break
+		}
 	}
-	for _, next_node := range (*graph)[node] {
-		found := fill_grid(grid, graph, next_node, level+1, target)
-		if found {
+	fmt.Println(level, node, looped)
+	grid.PrintChar()
+	if !looped {
+		if dot_count == 0 {
 			return true
 		}
+		for _, next_node := range (*graph)[node] {
+			found := fill_grid(grid, graph, next_node, level+1, target)
+			if found {
+				return true
+			}
+		}
+	}
+	for _, c := range changed {
+		grid.Data[c] = '.'
 	}
 	grid.Data[node.key] = '.'
 	return false
@@ -215,32 +261,15 @@ type Node struct {
 func twostar(filename string) string {
 	lines := aocutils.Readfile(filename)
 	grid := aocutils.CreateCharacterGrid(lines)
-	changed_count := 1
 	target := 0
-	var nodes map[aocutils.Key]bool
-	for changed_count != 0 {
-		changed_count = 0
-		target = 0
-		nodes = make(map[aocutils.Key]bool)
-		for key, value := range grid.Data {
-			if value != '.' {
-				continue
-			}
-			nodes[key] = true
-			target += 1
-			candidates := get_candidates(&grid, key)
-			if len(candidates) == 1 {
-				for new_char := range candidates {
-					changed_count += 1
-					grid.SetValue(key.Row, key.Col, int(new_char))
-				}
-			}
-		}
-	}
-
+	fill_only_candidates(&grid)
 	graph := make(map[Node][]aocutils.Key)
 	var start aocutils.Key
-	for key := range nodes {
+	for key, value := range grid.Data {
+		if value != '.' {
+			continue
+		}
+		target += 1
 		candidates := get_candidates(&grid, key)
 		if len(candidates) == 2 {
 			start = key
